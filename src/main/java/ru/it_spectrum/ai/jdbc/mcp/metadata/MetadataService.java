@@ -439,7 +439,57 @@ public class MetadataService {
             throws SQLException {
         Map<String, List<Column>> byTable = new LinkedHashMap<>();
         for (Set<String> chunk : partition(tableNames, ORACLE_IN_LIST_LIMIT)) {
+            // Materialize the scoped dictionary rows before joining columns on a large batch.
             String sql = """
+                    WITH selected_columns AS (
+                        SELECT /*+ MATERIALIZE */ c.owner, c.table_name, c.column_name, c.column_id, c.data_type,
+                               c.data_precision, c.char_length, c.data_length, c.data_scale,
+                               c.nullable, c.default_length, co.comments
+                        FROM all_tab_columns c
+                        LEFT JOIN all_col_comments co
+                          ON co.owner = c.owner
+                         AND co.table_name = c.table_name
+                         AND co.column_name = c.column_name
+                        WHERE c.owner = UPPER(?)
+                          AND c.table_name IN (%s)
+                    ), view_dependencies AS (
+                        SELECT /*+ MATERIALIZE */ DISTINCT d.owner, d.name AS table_name,
+                               d.referenced_owner, d.referenced_name
+                        FROM all_dependencies d
+                        JOIN (SELECT DISTINCT owner, table_name
+                              FROM selected_columns WHERE TRIM(comments) IS NULL) requested
+                          ON requested.owner = d.owner
+                         AND requested.table_name = d.name
+                        WHERE d.type IN ('VIEW', 'MATERIALIZED VIEW')
+                          AND d.referenced_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW')
+                          AND d.referenced_link_name IS NULL
+                          AND (d.referenced_owner <> d.owner OR d.referenced_name <> d.name)
+                    ), source_comments AS (
+                        SELECT /*+ MATERIALIZE */ c.owner, c.table_name, c.column_name, co.comments
+                        FROM all_tab_columns c
+                        LEFT JOIN all_col_comments co
+                          ON co.owner = c.owner
+                         AND co.table_name = c.table_name
+                         AND co.column_name = c.column_name
+                        WHERE (c.owner, c.table_name) IN (
+                            SELECT d.referenced_owner, d.referenced_name FROM view_dependencies d
+                        )
+                    ), inherited_comments AS (
+                        SELECT /*+ USE_HASH(d co) */ c.owner, c.table_name, c.column_name,
+                               MAX(co.comments) AS comments
+                        FROM selected_columns c
+                        JOIN view_dependencies d
+                          ON d.owner = c.owner
+                         AND d.table_name = c.table_name
+                        JOIN source_comments co
+                          ON co.owner = d.referenced_owner
+                         AND co.table_name = d.referenced_name
+                         AND co.column_name = c.column_name
+                        WHERE TRIM(c.comments) IS NULL
+                        GROUP BY c.owner, c.table_name, c.column_name
+                        HAVING COUNT(CASE WHEN TRIM(co.comments) IS NOT NULL THEN 1 END) = COUNT(*)
+                           AND COUNT(DISTINCT co.comments) = 1
+                    )
                     SELECT c.table_name,
                            c.column_name,
                            c.column_id AS ordinal_position,
@@ -447,7 +497,10 @@ public class MetadataService {
                            COALESCE(c.data_precision, c.char_length, c.data_length) AS column_size,
                            c.data_scale AS decimal_digits,
                            c.nullable AS is_nullable,
-                           co.comments AS "comment",
+                           CASE
+                               WHEN TRIM(c.comments) IS NOT NULL THEN c.comments
+                               ELSE COALESCE(inherited.comments, c.comments)
+                           END AS "comment",
                            CASE
                                WHEN c.default_length IS NULL THEN NULL
                                ELSE EXTRACTVALUE(
@@ -460,13 +513,11 @@ public class MetadataService {
                                            || DBMS_ASSERT.ENQUOTE_LITERAL(REPLACE(c.column_name, '''', '''''')) ),
                                        '//text()' )
                            END AS default_value
-                    FROM all_tab_columns c
-                    LEFT JOIN all_col_comments co
-                      ON co.owner = c.owner
-                     AND co.table_name = c.table_name
-                     AND co.column_name = c.column_name
-                    WHERE c.owner = UPPER(?)
-                      AND c.table_name IN (%s)
+                    FROM selected_columns c
+                    LEFT JOIN inherited_comments inherited
+                      ON inherited.owner = c.owner
+                     AND inherited.table_name = c.table_name
+                     AND inherited.column_name = c.column_name
                     ORDER BY c.table_name, c.column_id
                     """.formatted(upperPlaceholders(chunk.size()));
             try (PreparedStatement ps = conn.prepareStatement(sql,

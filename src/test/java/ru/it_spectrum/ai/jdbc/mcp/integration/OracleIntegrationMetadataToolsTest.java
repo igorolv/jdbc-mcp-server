@@ -4,8 +4,10 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import ru.it_spectrum.ai.jdbc.mcp.model.metadata.Column;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 @Tag("integration")
 class OracleIntegrationMetadataToolsTest extends AbstractOracleToolsIntegrationTest {
@@ -36,6 +38,21 @@ class OracleIntegrationMetadataToolsTest extends AbstractOracleToolsIntegrationT
                 (ArrayNode) field(events, "checkConstraints"), "name", "EVENTS_STATUS_CHECK");
         assertThat(textValues((ArrayNode) field(statusCheckValues, "allowedValues")))
                 .containsExactly("OK", "FAIL");
+    }
+
+    @Test
+    void inheritsCommentsWhenSameNamedColumnsInViewDependenciesAgree() {
+        var columns = metadataTools().describeTable(connection(), schema(), "V_ORDER_COMMENTS").columns();
+        assertThat(columns).extracting(Column::name, Column::remarks)
+                .containsExactly(
+                        tuple("ID", null),
+                        tuple("CUSTOMER_ID", "Customer identifier"),
+                        tuple("NOTE", "Note attached to the order"),
+                        tuple("BUYER_ID", null));
+
+        var totals = metadataTools().describeTable(connection(), schema(), "V_CUSTOMER_TOTALS").columns();
+        assertThat(totals).extracting(Column::name, Column::remarks)
+                .contains(tuple("ID", null), tuple("NAME", "Customer name"));
     }
 
     @Test

@@ -159,11 +159,24 @@ abstract class AbstractOracleToolsIntegrationTest extends AbstractToolsIntegrati
                     "SELECT 'FAIL', NULL, LEVEL * 0.1 " +
                     "FROM dual CONNECT BY LEVEL <= 10");
             statement.execute("COMMENT ON TABLE customers IS 'Customer master data'");
+            statement.execute("COMMENT ON COLUMN customers.id IS 'Customer identifier'");
+            statement.execute("COMMENT ON COLUMN customers.name IS 'Customer name'");
+            statement.execute("COMMENT ON COLUMN orders.id IS 'Order identifier'");
+            statement.execute("COMMENT ON COLUMN orders.customer_id IS 'Customer identifier'");
+            statement.execute("COMMENT ON COLUMN customer_notes.customer_id IS 'Customer identifier'");
+            statement.execute("COMMENT ON COLUMN customer_notes.note IS 'Customer note'");
             statement.execute("CREATE OR REPLACE VIEW v_customer_totals AS " +
                     "SELECT c.id, c.name, NVL(SUM(o.total), 0) AS total " +
                     "FROM customers c " +
                     "LEFT JOIN orders o ON o.customer_id = c.id " +
                     "GROUP BY c.id, c.name");
+            statement.execute("""
+                    CREATE VIEW v_order_comments AS
+                    SELECT o.id, o.customer_id, n.note, o.customer_id AS buyer_id
+                    FROM orders o JOIN customer_notes n ON n.customer_id = o.customer_id
+                    WITH READ ONLY
+                    """);
+            statement.execute("COMMENT ON COLUMN v_order_comments.note IS 'Note attached to the order'");
             statement.execute("COMMIT");
             statement.execute("BEGIN DBMS_STATS.GATHER_TABLE_STATS(USER, 'CUSTOMERS'); END;");
             statement.execute("BEGIN DBMS_STATS.GATHER_TABLE_STATS(USER, 'ORDERS'); END;");
