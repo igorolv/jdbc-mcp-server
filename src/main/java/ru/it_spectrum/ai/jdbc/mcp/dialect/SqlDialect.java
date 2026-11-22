@@ -393,34 +393,6 @@ public interface SqlDialect {
     }
 
     /**
-     * SQL that returns imported foreign keys (child-side FKs referencing other tables).
-     * Expected columns: {@code FK_NAME}, {@code FKCOLUMN_NAME},
-     * {@code PKTABLE_SCHEM}, {@code PKTABLE_NAME}, {@code PKCOLUMN_NAME}.
-     * Rows should be ordered by FK_NAME then KEY_SEQ (position).
-     * Params: {@code (schema, table)}.
-     *
-     * <p>When non-null, {@code describeTable} uses this instead of the JDBC
-     * {@code DatabaseMetaData.getImportedKeys()} call, which can be slow on Oracle.
-     */
-    default String importedKeysQuery() {
-        return null;
-    }
-
-    /**
-     * SQL that returns exported foreign keys (FKs in other tables referencing this one).
-     * Expected columns: {@code FK_NAME}, {@code FKCOLUMN_NAME},
-     * {@code FKTABLE_SCHEM}, {@code FKTABLE_NAME}, {@code PKCOLUMN_NAME}.
-     * Rows should be ordered by FK_NAME then KEY_SEQ (position).
-     * Params: {@code (schema, table)}.
-     *
-     * <p>When non-null, {@code describeTable} uses this instead of the JDBC
-     * {@code DatabaseMetaData.getExportedKeys()} call, which can be slow on Oracle.
-     */
-    default String exportedKeysQuery() {
-        return null;
-    }
-
-    /**
      * SQL that returns table triggers. Expected columns:
      * {@code schema}, {@code table_name}, {@code name}, {@code timing}, {@code events},
      * {@code enabled}, {@code definition}.

@@ -428,59 +428,6 @@ public class OracleDialect implements SqlDialect {
     }
 
     @Override
-    public String importedKeysQuery() {
-        return """
-                SELECT c.constraint_name AS FK_NAME,
-                       acc.column_name    AS FKCOLUMN_NAME,
-                       rc.owner           AS PKTABLE_SCHEM,
-                       rc.table_name      AS PKTABLE_NAME,
-                       rcc.column_name    AS PKCOLUMN_NAME
-                FROM all_constraints c
-                JOIN all_cons_columns acc
-                  ON acc.owner = c.owner
-                 AND acc.constraint_name = c.constraint_name
-                JOIN all_constraints rc
-                  ON rc.owner = c.r_owner
-                 AND rc.constraint_name = c.r_constraint_name
-                JOIN all_cons_columns rcc
-                  ON rcc.owner = rc.owner
-                 AND rcc.constraint_name = rc.constraint_name
-                 AND rcc.position = acc.position
-                WHERE c.owner = UPPER(?)
-                  AND c.table_name = UPPER(?)
-                  AND c.constraint_type = 'R'
-                ORDER BY c.constraint_name, acc.position
-                """;
-    }
-
-    @Override
-    public String exportedKeysQuery() {
-        return """
-                SELECT c.constraint_name AS FK_NAME,
-                       acc.column_name    AS FKCOLUMN_NAME,
-                       c.owner            AS FKTABLE_SCHEM,
-                       c.table_name       AS FKTABLE_NAME,
-                       rcc.column_name    AS PKCOLUMN_NAME
-                FROM all_constraints rc
-                JOIN all_constraints c
-                  ON c.r_owner = rc.owner
-                 AND c.r_constraint_name = rc.constraint_name
-                JOIN all_cons_columns acc
-                  ON acc.owner = c.owner
-                 AND acc.constraint_name = c.constraint_name
-                JOIN all_cons_columns rcc
-                  ON rcc.owner = rc.owner
-                 AND rcc.constraint_name = rc.constraint_name
-                 AND rcc.position = acc.position
-                WHERE rc.owner = UPPER(?)
-                  AND rc.table_name = UPPER(?)
-                  AND rc.constraint_type = 'P'
-                  AND c.constraint_type = 'R'
-                ORDER BY c.constraint_name, acc.position
-                """;
-    }
-
-    @Override
     public String schemaConstraintsQuery() {
         return """
                 SELECT c.table_name,
