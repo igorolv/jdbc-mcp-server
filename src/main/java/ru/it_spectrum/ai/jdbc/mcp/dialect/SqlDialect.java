@@ -394,6 +394,18 @@ public interface SqlDialect {
     }
 
     /**
+     * Post-process columns loaded for the given tables (e.g. inherit view column comments from
+     * base relations). Dialects that load everything in {@link #readColumnsForTables} or need no
+     * enrichment return {@code columnsByTable} as-is.
+     */
+    default Map<String, List<Column>> enrichColumnsForTables(Connection connection, String schema,
+                                                            Map<String, List<Column>> columnsByTable,
+                                                            int queryTimeoutSeconds, int fetchSize)
+            throws SQLException {
+        return columnsByTable;
+    }
+
+    /**
      * SQL that returns table constraints. Expected columns:
      * {@code name}, {@code type}, {@code columns}, {@code definition},
      * {@code referenced_schema}, {@code referenced_table}, {@code referenced_columns}.

@@ -49,6 +49,10 @@ abstract class AbstractPostgresToolsIntegrationTest extends AbstractToolsIntegra
             .withUsername("jdbcmcp")
             .withPassword("jdbcmcp");
 
+    static PostgreSQLContainer<?> postgresContainer() {
+        return PG;
+    }
+
     private static final IntegrationTestContext CONTEXT = createContext();
 
     @Override
@@ -163,11 +167,46 @@ abstract class AbstractPostgresToolsIntegrationTest extends AbstractToolsIntegra
                     "SELECT 'FAIL', NULL, (g * 0.1)::numeric(10,2) " +
                     "FROM generate_series(1, 10) g");
             statement.execute("COMMENT ON TABLE customers IS 'Customer master data'");
+            statement.execute("COMMENT ON COLUMN customers.id IS 'Customer identifier'");
+            statement.execute("COMMENT ON COLUMN customers.name IS 'Customer name'");
+            statement.execute("COMMENT ON COLUMN orders.id IS 'Order identifier'");
+            statement.execute("COMMENT ON COLUMN orders.customer_id IS 'Order customer reference'");
+            statement.execute("COMMENT ON COLUMN orders.total IS 'Order total amount'");
+            statement.execute("COMMENT ON COLUMN customer_notes.customer_id IS 'Note customer reference'");
+            statement.execute("COMMENT ON COLUMN customer_notes.note IS 'Customer note'");
             statement.execute("CREATE VIEW v_customer_totals AS " +
                     "SELECT c.id, c.name, COALESCE(SUM(o.total), 0) AS total " +
                     "FROM customers c " +
                     "LEFT JOIN orders o ON o.customer_id = c.id " +
                     "GROUP BY c.id, c.name");
+            statement.execute("""
+                    CREATE VIEW v_order_comments AS
+                    SELECT o.id,
+                           o.customer_id,
+                           n.note,
+                           o.customer_id AS buyer_id,
+                           (o.total * 1.2) AS gross_total
+                    FROM orders o
+                    JOIN customer_notes n ON n.customer_id = o.customer_id
+                    """);
+            statement.execute("COMMENT ON COLUMN v_order_comments.note IS 'Note attached to the order'");
+            statement.execute("""
+                    CREATE VIEW v_order_comments_nested AS
+                    SELECT vc.id AS order_id,
+                           vc.note,
+                           vc.buyer_id,
+                           vc.gross_total
+                    FROM v_order_comments vc
+                    """);
+            statement.execute("""
+                    CREATE MATERIALIZED VIEW mv_customer_summary AS
+                    SELECT c.id AS customer_id,
+                           c.name,
+                           COUNT(o.id) AS order_count
+                    FROM customers c
+                    LEFT JOIN orders o ON o.customer_id = c.id
+                    GROUP BY c.id, c.name
+                    """);
             statement.execute("ANALYZE customers");
             statement.execute("ANALYZE orders");
             statement.execute("ANALYZE line_items");

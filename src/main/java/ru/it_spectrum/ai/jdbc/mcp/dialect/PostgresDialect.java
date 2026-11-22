@@ -1,12 +1,17 @@
 package ru.it_spectrum.ai.jdbc.mcp.dialect;
 
 import ru.it_spectrum.ai.jdbc.mcp.config.DatabaseKind;
+import ru.it_spectrum.ai.jdbc.mcp.model.metadata.Column;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 
 public class PostgresDialect implements SqlDialect {
+
+    private final PostgresViewColumnCommentInheritor viewColumnCommentInheritor =
+            new PostgresViewColumnCommentInheritor();
 
     @Override
     public DatabaseKind kind() {
@@ -280,6 +285,15 @@ public class PostgresDialect implements SqlDialect {
     @Override
     public List<String> systemSchemas() {
         return List.of("pg_catalog", "information_schema", "pg_toast");
+    }
+
+    @Override
+    public Map<String, List<Column>> enrichColumnsForTables(Connection connection, String schema,
+                                                            Map<String, List<Column>> columnsByTable,
+                                                            int queryTimeoutSeconds, int fetchSize)
+            throws SQLException {
+        return viewColumnCommentInheritor.enrich(
+                connection, schema, columnsByTable, queryTimeoutSeconds, fetchSize);
     }
 
     @Override

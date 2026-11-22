@@ -414,11 +414,15 @@ public class MetadataService {
             throws SQLException {
         Map<String, List<Column>> columns = dialect.readColumnsForTables(
                 conn, schema, tableNames, columnQueryTimeoutSeconds, properties.fetchSize());
-        if (columns != null) return columns;
+        if (columns != null) {
+            return dialect.enrichColumnsForTables(
+                    conn, schema, columns, columnQueryTimeoutSeconds, properties.fetchSize());
+        }
         if (tableNames.size() > 100) {
             Map<String, List<Column>> all = fetchAllColumns(md, schema);
             all.keySet().removeIf(table -> !containsTableName(tableNames, table));
-            return all;
+            return dialect.enrichColumnsForTables(
+                    conn, schema, all, columnQueryTimeoutSeconds, properties.fetchSize());
         }
 
         Map<String, List<Column>> byTable = new LinkedHashMap<>();
@@ -428,7 +432,8 @@ public class MetadataService {
                 byTable.put(table, cols);
             }
         }
-        return byTable;
+        return dialect.enrichColumnsForTables(
+                conn, schema, byTable, columnQueryTimeoutSeconds, properties.fetchSize());
     }
 
     private static boolean containsTableName(Set<String> tableNames, String table) {

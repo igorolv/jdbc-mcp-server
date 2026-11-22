@@ -27,8 +27,9 @@ dependencies {
     implementation(libs.antlr4.runtime)
     antlr(libs.antlr4)
 
-    // JDBC drivers bundled into the fat jar
-    runtimeOnly(libs.postgresql)
+    // JDBC drivers bundled into the fat jar.
+    // PostgreSQL: compile-time too — view column comment inheritance reads PGResultSetMetaData.
+    implementation(libs.postgresql)
     runtimeOnly(libs.ojdbc11)
     runtimeOnly(libs.orai18n)
     runtimeOnly(libs.mssql.jdbc)
