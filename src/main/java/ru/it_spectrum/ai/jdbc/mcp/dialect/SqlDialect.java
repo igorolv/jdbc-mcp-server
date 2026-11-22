@@ -1,11 +1,13 @@
 package ru.it_spectrum.ai.jdbc.mcp.dialect;
 
 import ru.it_spectrum.ai.jdbc.mcp.config.DatabaseKind;
+import ru.it_spectrum.ai.jdbc.mcp.model.metadata.Column;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Database-specific SQL generation and fix-ups. Each concrete implementation knows how to:
@@ -378,6 +380,16 @@ public interface SqlDialect {
      * Return {@code null} if the dialect has no such combined query.
      */
     default String columnMetadataQuery() {
+        return null;
+    }
+
+    /**
+     * Read columns for the given tables, grouped by table name, using the caller's connection.
+     * Return {@code null} to use standard JDBC metadata, or an empty map if no columns were found.
+     */
+    default Map<String, List<Column>> readColumnsForTables(Connection connection, String schema,
+                                                          Set<String> tableNames, int queryTimeoutSeconds,
+                                                          int fetchSize) throws SQLException {
         return null;
     }
 

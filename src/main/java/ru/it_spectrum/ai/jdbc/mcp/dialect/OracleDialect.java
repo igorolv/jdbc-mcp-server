@@ -1,13 +1,22 @@
 package ru.it_spectrum.ai.jdbc.mcp.dialect;
 
 import ru.it_spectrum.ai.jdbc.mcp.config.DatabaseKind;
+import ru.it_spectrum.ai.jdbc.mcp.model.metadata.Column;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class OracleDialect implements SqlDialect {
+
+    private static final int COLUMN_BATCH_SIZE = 1_000;
 
     @Override
     public DatabaseKind kind() {
@@ -303,6 +312,128 @@ public class OracleDialect implements SqlDialect {
                 WHERE owner = UPPER(?)
                   AND segment_name = UPPER(?)
                 """;
+    }
+
+    @Override
+    public Map<String, List<Column>> readColumnsForTables(Connection connection, String schema,
+                                                         Set<String> tableNames, int queryTimeoutSeconds,
+                                                         int fetchSize) throws SQLException {
+        Map<String, List<Column>> byTable = new LinkedHashMap<>();
+        List<String> names = List.copyOf(tableNames);
+        for (int start = 0; start < names.size(); start += COLUMN_BATCH_SIZE) {
+            List<String> batch = names.subList(start, Math.min(start + COLUMN_BATCH_SIZE, names.size()));
+            try (PreparedStatement ps = connection.prepareStatement(columnMetadataForTablesQuery(batch.size()),
+                    ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
+                ps.setQueryTimeout(queryTimeoutSeconds);
+                ps.setFetchSize(fetchSize > 0 ? fetchSize : 100);
+                ps.setString(1, schema == null ? "" : schema);
+                for (int i = 0; i < batch.size(); i++) {
+                    ps.setString(i + 2, batch.get(i));
+                }
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String table = rs.getString("table_name");
+                        String name = rs.getString("column_name");
+                        int ordinal = rs.getInt("ordinal_position");
+                        String typeName = rs.getString("type_name");
+                        int size = rs.getInt("column_size");
+                        int decimals = rs.getInt("decimal_digits");
+                        Integer decimalDigits = rs.wasNull() ? null : decimals;
+                        boolean nullable = "Y".equalsIgnoreCase(rs.getString("is_nullable"));
+                        String comment = rs.getString("comment");
+                        String defaultValue = rs.getString("default_value");
+                        byTable.computeIfAbsent(table, ignored -> new ArrayList<>())
+                                .add(new Column(name, ordinal, typeName, size, decimalDigits,
+                                        nullable, defaultValue, comment, null));
+                    }
+                }
+            }
+        }
+        return byTable;
+    }
+
+    private String columnMetadataForTablesQuery(int tableCount) {
+        // Materialize the scoped dictionary rows before joining columns on a large batch.
+        return """
+                WITH selected_columns AS (
+                    SELECT /*+ MATERIALIZE */ c.owner, c.table_name, c.column_name, c.column_id, c.data_type,
+                           c.data_precision, c.char_length, c.data_length, c.data_scale,
+                           c.nullable, c.default_length, co.comments
+                    FROM all_tab_columns c
+                    LEFT JOIN all_col_comments co
+                      ON co.owner = c.owner
+                     AND co.table_name = c.table_name
+                     AND co.column_name = c.column_name
+                    WHERE c.owner = UPPER(?)
+                      AND c.table_name IN (%s)
+                ), view_dependencies AS (
+                    SELECT /*+ MATERIALIZE */ DISTINCT d.owner, d.name AS table_name,
+                           d.referenced_owner, d.referenced_name
+                    FROM all_dependencies d
+                    JOIN (SELECT DISTINCT owner, table_name
+                          FROM selected_columns WHERE TRIM(comments) IS NULL) requested
+                      ON requested.owner = d.owner
+                     AND requested.table_name = d.name
+                    WHERE d.type IN ('VIEW', 'MATERIALIZED VIEW')
+                      AND d.referenced_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW')
+                      AND d.referenced_link_name IS NULL
+                      AND (d.referenced_owner <> d.owner OR d.referenced_name <> d.name)
+                ), source_comments AS (
+                    SELECT /*+ MATERIALIZE */ c.owner, c.table_name, c.column_name, co.comments
+                    FROM all_tab_columns c
+                    LEFT JOIN all_col_comments co
+                      ON co.owner = c.owner
+                     AND co.table_name = c.table_name
+                     AND co.column_name = c.column_name
+                    WHERE (c.owner, c.table_name) IN (
+                        SELECT d.referenced_owner, d.referenced_name FROM view_dependencies d
+                    )
+                ), inherited_comments AS (
+                    SELECT /*+ USE_HASH(d co) */ c.owner, c.table_name, c.column_name,
+                           MAX(co.comments) AS comments
+                    FROM selected_columns c
+                    JOIN view_dependencies d
+                      ON d.owner = c.owner
+                     AND d.table_name = c.table_name
+                    JOIN source_comments co
+                      ON co.owner = d.referenced_owner
+                     AND co.table_name = d.referenced_name
+                     AND co.column_name = c.column_name
+                    WHERE TRIM(c.comments) IS NULL
+                    GROUP BY c.owner, c.table_name, c.column_name
+                    HAVING COUNT(CASE WHEN TRIM(co.comments) IS NOT NULL THEN 1 END) = COUNT(*)
+                       AND COUNT(DISTINCT co.comments) = 1
+                )
+                SELECT c.table_name,
+                       c.column_name,
+                       c.column_id AS ordinal_position,
+                       c.data_type AS type_name,
+                       COALESCE(c.data_precision, c.char_length, c.data_length) AS column_size,
+                       c.data_scale AS decimal_digits,
+                       c.nullable AS is_nullable,
+                       CASE
+                           WHEN TRIM(c.comments) IS NOT NULL THEN c.comments
+                           ELSE COALESCE(inherited.comments, c.comments)
+                       END AS "comment",
+                       CASE
+                           WHEN c.default_length IS NULL THEN NULL
+                           ELSE EXTRACTVALUE(
+                                   DBMS_XMLGEN.GETXMLTYPE(
+                                       'select data_default from all_tab_columns where owner = '
+                                       || DBMS_ASSERT.ENQUOTE_LITERAL(REPLACE(c.owner, '''', ''''''))
+                                       || ' and table_name = '
+                                       || DBMS_ASSERT.ENQUOTE_LITERAL(REPLACE(c.table_name, '''', ''''''))
+                                       || ' and column_name = '
+                                       || DBMS_ASSERT.ENQUOTE_LITERAL(REPLACE(c.column_name, '''', '''''')) ),
+                                   '//text()' )
+                       END AS default_value
+                FROM selected_columns c
+                LEFT JOIN inherited_comments inherited
+                  ON inherited.owner = c.owner
+                 AND inherited.table_name = c.table_name
+                 AND inherited.column_name = c.column_name
+                ORDER BY c.table_name, c.column_id
+                """.formatted(String.join(", ", Collections.nCopies(tableCount, "UPPER(?)")));
     }
 
     @Override
