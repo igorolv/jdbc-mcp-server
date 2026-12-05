@@ -11,7 +11,7 @@ public record FkIndexCoverage(
         String table,
         @Schema(description = "Number of tables inspected by the tool before caps were applied.", requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
         int tablesScanned,
-        @Schema(description = "Total number of foreign keys inspected for index coverage.", requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
+        @Schema(description = "Total number of effective foreign keys inspected for index coverage.", requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
         int foreignKeysTotal,
         @Schema(description = "Number of foreign keys without a supporting child-side index.", requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
         int uncoveredCount,

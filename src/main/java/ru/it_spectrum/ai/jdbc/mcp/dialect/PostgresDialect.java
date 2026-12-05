@@ -327,8 +327,20 @@ public class PostgresDialect implements SqlDialect {
 
     @Override
     public String tableConstraintsQuery() {
+        return constraintsQuery(false, false);
+    }
+
+    @Override
+    public String tableForeignKeysQuery() {
+        return constraintsQuery(false, true);
+    }
+
+    private String constraintsQuery(boolean schemaScope, boolean foreignKeysOnly) {
+        // Target-side partition expansion keeps conrelid unchanged; source-side inheritance
+        // changes it. Suppress only the former, retaining effective FKs on source partitions.
         return """
-                SELECT c.conname AS name,
+                SELECT t.relname AS table_name,
+                       c.conname AS name,
                        CASE c.contype
                            WHEN 'p' THEN 'PRIMARY_KEY'
                            WHEN 'u' THEN 'UNIQUE'
@@ -352,11 +364,17 @@ public class PostgresDialect implements SqlDialect {
                 LEFT JOIN LATERAL unnest(c.confkey) WITH ORDINALITY AS fk(attnum, ord) ON fk.ord = ck.ord
                 LEFT JOIN pg_attribute ra ON ra.attrelid = rt.oid AND ra.attnum = fk.attnum
                 WHERE n.nspname = ?
-                  AND t.relname = ?
-                  AND c.contype IN ('p', 'u', 'f', 'c', 'x')
-                GROUP BY c.oid, c.conname, c.contype, rn.nspname, rt.relname
-                ORDER BY c.conname
-                """;
+                  %s
+                  AND %s
+                  AND (c.contype <> 'f' OR NOT EXISTS (
+                      SELECT 1 FROM pg_constraint parent
+                      WHERE parent.oid = c.conparentid
+                        AND parent.conrelid = c.conrelid
+                  ))
+                GROUP BY t.relname, c.oid, c.conname, c.contype, rn.nspname, rt.relname
+                ORDER BY t.relname, c.conname
+                """.formatted(schemaScope ? "" : "AND t.relname = ?",
+                        foreignKeysOnly ? "c.contype = 'f'" : "c.contype IN ('p', 'u', 'f', 'c', 'x')");
     }
 
     @Override
@@ -418,36 +436,7 @@ public class PostgresDialect implements SqlDialect {
 
     @Override
     public String schemaConstraintsQuery() {
-        return """
-                SELECT t.relname AS table_name,
-                       c.conname AS name,
-                       CASE c.contype
-                           WHEN 'p' THEN 'PRIMARY_KEY'
-                           WHEN 'u' THEN 'UNIQUE'
-                           WHEN 'f' THEN 'FOREIGN_KEY'
-                           WHEN 'c' THEN 'CHECK'
-                           WHEN 'x' THEN 'EXCLUDE'
-                           ELSE c.contype::text
-                       END AS type,
-                       string_agg(a.attname, ',' ORDER BY ck.ord) AS columns,
-                       pg_get_constraintdef(c.oid, true) AS definition,
-                       rn.nspname AS referenced_schema,
-                       rt.relname AS referenced_table,
-                       string_agg(ra.attname, ',' ORDER BY fk.ord) AS referenced_columns
-                FROM pg_constraint c
-                JOIN pg_class t ON t.oid = c.conrelid
-                JOIN pg_namespace n ON n.oid = t.relnamespace
-                LEFT JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS ck(attnum, ord) ON true
-                LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ck.attnum
-                LEFT JOIN pg_class rt ON rt.oid = c.confrelid
-                LEFT JOIN pg_namespace rn ON rn.oid = rt.relnamespace
-                LEFT JOIN LATERAL unnest(c.confkey) WITH ORDINALITY AS fk(attnum, ord) ON fk.ord = ck.ord
-                LEFT JOIN pg_attribute ra ON ra.attrelid = rt.oid AND ra.attnum = fk.attnum
-                WHERE n.nspname = ?
-                  AND c.contype IN ('p', 'u', 'f', 'c', 'x')
-                GROUP BY t.relname, c.oid, c.conname, c.contype, rn.nspname, rt.relname
-                ORDER BY t.relname, c.conname
-                """;
+        return constraintsQuery(true, false);
     }
 
     @Override

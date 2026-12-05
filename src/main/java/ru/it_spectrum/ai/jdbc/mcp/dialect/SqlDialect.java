@@ -417,6 +417,17 @@ public interface SqlDialect {
     }
 
     /**
+     * Optional live query for effective outgoing foreign keys, excluding database-internal
+     * implementation copies. Expected columns: {@code name}, {@code columns},
+     * {@code referenced_schema}, {@code referenced_table}, {@code referenced_columns}.
+     * Column lists are comma-separated, in key order. Params: {@code (schema, table)}.
+     * A null query keeps the JDBC imported-keys path for engines that need no normalization.
+     */
+    default String tableForeignKeysQuery() {
+        return null;
+    }
+
+    /**
      * SQL that returns table triggers. Expected columns:
      * {@code schema}, {@code table_name}, {@code name}, {@code timing}, {@code events},
      * {@code enabled}, {@code definition}.

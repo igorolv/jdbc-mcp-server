@@ -398,6 +398,13 @@ keep the response compact; raise the caps when needed.
 
 ### Structure snapshot
 
+PostgreSQL foreign keys represent effective relationships: internal copies implementing a key on
+its target partitions are omitted. Inherited keys on source partitions and independently declared
+keys directly referencing a partition are retained. This rule also applies to incoming references,
+schema-context graphs and live `fkIndexCoverage`; its `foreignKeysTotal` counts effective keys on
+the scanned source tables. Older snapshots remain readable but need `rebuildCatalog` to obtain
+normalized metadata; invalidating only the usage index does not refresh structure.
+
 Structural metadata (columns, keys, indexes, FKs, views, routines, triggers, sequences) is persisted
 in the local SQLite `<catalog>.db` file (the same database as the usage catalog). It is authoritative —
 "cache forever", no TTL or staleness detection. It fills lazily (`describeTable` persists each table)

@@ -22,7 +22,7 @@ public record TableDescription(
         List<UniqueConstraint> uniqueConstraints,
         @Schema(description = "Indexes available on the table or returned by an index-statistics scan.", nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         List<Index> indexes,
-        @Schema(description = "Outgoing foreign keys declared by the table.", nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Schema(description = "Effective outgoing foreign keys of the described table.", nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         List<ForeignKey> foreignKeys,
         @Schema(description = "Incoming foreign keys from other tables that reference this table (opaque).", nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         List<Opaque<IncomingForeignKey>> referencedBy,

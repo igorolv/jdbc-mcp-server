@@ -14,7 +14,9 @@ import ru.it_spectrum.ai.jdbc.mcp.model.stats.UnusedIndexes;
 import ru.it_spectrum.ai.jdbc.mcp.sql.QueryResult;
 import ru.it_spectrum.ai.jdbc.mcp.sql.SqlExecutor;
 
+import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
@@ -38,6 +40,7 @@ public class StatsService {
 
     private final SqlExecutor executor;
     private final SqlDialect dialect;
+    private final JdbcProperties properties;
     private final SchemaResolver schemaResolver;
 
     public StatsService(SqlExecutor executor, SqlDialect dialect, JdbcProperties properties) {
@@ -49,6 +52,7 @@ public class StatsService {
                         SchemaResolver schemaResolver) {
         this.executor = executor;
         this.dialect = dialect;
+        this.properties = properties;
         this.schemaResolver = schemaResolver;
     }
 
@@ -403,8 +407,9 @@ public class StatsService {
      * index whose leading columns match the FK column list. This is a classic cause of slow
      * {@code DELETE}/{@code UPDATE} cascades and slow joins against the parent table.
      *
-     * <p>Uses {@code DatabaseMetaData.getImportedKeys} + {@code getIndexInfo} so it works the
-     * same way on both engines. If {@code table} is null we scan every table in the schema.
+     * <p>Reads effective FKs through the dialect's live query when available, otherwise through
+     * {@code DatabaseMetaData.getImportedKeys}; index information always comes from JDBC.
+     * No structure snapshot is consulted. If {@code table} is null we scan every table in the schema.
      */
     public FkIndexCoverage fkIndexCoverage(String schema, String table) throws SQLException {
         String effectiveSchema = resolveSchema(schema);
@@ -416,7 +421,7 @@ public class StatsService {
             List<FkIndexCoverage.UncoveredEntry> uncovered = new ArrayList<>();
             int fkTotal = 0;
             for (String t : tables) {
-                List<FkInfo> fks = fetchFks(md, effectiveSchema, t);
+                List<FkInfo> fks = fetchFks(conn, md, effectiveSchema, t);
                 fkTotal += fks.size();
                 if (fks.isEmpty()) continue;
                 List<List<String>> indexPrefixes = fetchIndexPrefixes(md, effectiveSchema, t);
@@ -445,7 +450,30 @@ public class StatsService {
         return names;
     }
 
-    private List<FkInfo> fetchFks(DatabaseMetaData md, String schema, String table) throws SQLException {
+    private List<FkInfo> fetchFks(Connection conn, DatabaseMetaData md, String schema, String table)
+            throws SQLException {
+        String sql = dialect.tableForeignKeysQuery();
+        if (sql != null) {
+            List<FkInfo> out = new ArrayList<>();
+            try (PreparedStatement ps = conn.prepareStatement(sql,
+                    ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
+                ps.setQueryTimeout(properties.queryTimeoutSeconds());
+                ps.setFetchSize(properties.fetchSize() > 0 ? properties.fetchSize() : 100);
+                ps.setString(1, schema == null ? "" : schema);
+                ps.setString(2, table);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        FkInfo fk = new FkInfo(rs.getString("name"));
+                        fk.referencedSchema = rs.getString("referenced_schema");
+                        fk.referencedTable = rs.getString("referenced_table");
+                        fk.columns.addAll(splitColumns(rs.getObject("columns")));
+                        fk.referencedColumns.addAll(splitColumns(rs.getObject("referenced_columns")));
+                        out.add(fk);
+                    }
+                }
+            }
+            return out;
+        }
         Map<JdbcForeignKeyNames.Key, FkInfo> byName = new LinkedHashMap<>();
         JdbcForeignKeyNames names = new JdbcForeignKeyNames();
         try (ResultSet rs = md.getImportedKeys(null, schema, table)) {

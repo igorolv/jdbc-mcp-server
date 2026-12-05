@@ -304,6 +304,15 @@ can see actual milliseconds and buffer counters.
 
 ### Schema Context
 
+Foreign keys describe effective relationships, not every implementation row in the engine catalog.
+On PostgreSQL, a foreign key to a partitioned target is reported once, without its internal
+per-target-partition copies. Effective keys inherited by a source partition and independently
+declared keys directly referencing a partition remain visible. Incoming references follow the
+same rule: target expansion does not create synthetic relationships to every target partition.
+`fkIndexCoverage.foreignKeysTotal` counts effective FKs on the scanned source tables; source
+partitions are still checked separately during schema scans. Existing snapshots need an explicit
+`rebuildCatalog` to pick up this normalization; their JSON format remains compatible.
+
 High-level tools for quick schema orientation and SQL authoring. Instead of manually calling
 `listTables` -> `describeTable` -> `sampleRows` for each table, an LLM can get ready-to-use
 context in one call: tables, columns, relationships, constraints, and sample rows.

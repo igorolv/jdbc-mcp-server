@@ -3,7 +3,7 @@ package ru.it_spectrum.ai.jdbc.mcp.model.metadata;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
-@Schema(description = "Outgoing foreign key from the described table to a referenced table.")
+@Schema(description = "Effective foreign-key relationship from the described table to a referenced table.")
 public record ForeignKey(
         @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         String name,

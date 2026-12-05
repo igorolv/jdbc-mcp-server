@@ -546,9 +546,11 @@ loading, and a SQLite file's existence are checked only when a connection is fir
   `<old>/<old>.db` → `<new>/<new>.db`, plus any `<old>.db-wal` / `<old>.db-shm` next to it.
 - **Pointing a name at a different database** keeps the old structure snapshot, which never expires.
   Run `rebuildCatalog`, or delete `<name>.db` while the server is stopped.
-- **After upgrading the server**, run `rebuildCatalog` (or at least `invalidateUsageCatalogCache`) on
-  connections whose catalogs were built by an older version, so that metadata fixes reach the
-  persisted snapshot and usage index.
+- **After upgrading the server**, run `rebuildCatalog` on connections whose catalogs were built by an
+  older version, so that metadata fixes reach the persisted structure snapshot and usage index.
+  `invalidateUsageCatalogCache` alone does not refresh the structure snapshot. In particular, old
+  PostgreSQL snapshots may still contain internal target-partition FK copies until rebuilt; live
+  `fkIndexCoverage` already uses effective FKs, independently of the snapshot.
 
 ## Configuration errors
 
